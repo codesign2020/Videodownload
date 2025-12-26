@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Downloader | 极智视频下载</title>
+    <!-- Tailwind CSS Play CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        tech: {
+                            bg: '#020617',
+                            card: 'rgba(15, 23, 42, 0.45)', // More transparent for better glass effect
+                            accent: '#22d3ee', // cyan-400
+                            primary: '#6366f1', // indigo-500
+                            secondary: '#94a3b8',
+                        }
+                    },
+                    animation: {
+                        'glow': 'glow 2s ease-in-out infinite alternate',
+                        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'fade-in': 'fadeIn 0.3s ease-out forwards',
+                    },
+                    keyframes: {
+                        glow: {
+                            '0%': { boxShadow: '0 0 5px rgba(34, 211, 238, 0.2), 0 0 10px rgba(34, 211, 238, 0.1)' },
+                            '100%': { boxShadow: '0 0 20px rgba(34, 211, 238, 0.5), 0 0 30px rgba(34, 211, 238, 0.3)' },
+                        },
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(4px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer base {
+            body {
+                @apply bg-tech-bg text-slate-200 antialiased selection:bg-tech-accent/30;
+                background-image: 
+                    radial-gradient(circle at 50% -20%, rgba(99, 102, 241, 0.15) 0%, transparent 50%),
+                    radial-gradient(circle at 0% 100%, rgba(34, 211, 238, 0.05) 0%, transparent 40%);
+            }
+            
+            ::-webkit-scrollbar {
+                @apply w-1.5;
+            }
+            ::-webkit-scrollbar-track {
+                @apply bg-transparent;
+            }
+            ::-webkit-scrollbar-thumb {
+                @apply bg-slate-700/50 rounded-full hover:bg-slate-600;
+            }
+        }
+
+        .glass-panel {
+            @apply backdrop-blur-[24px] border border-white/20 shadow-2xl;
+            background-color: rgba(15, 23, 42, 0.65);
+            background-image: linear-gradient(to bottom right, rgba(255, 255, 255, 0.05), transparent);
+        }
+
+        .input-glow:focus {
+            @apply border-tech-accent/50 ring-1 ring-tech-accent/20 outline-none shadow-[0_0_15px_rgba(34,211,238,0.1)];
+        }
+
+        .neo-button {
+            @apply relative overflow-hidden transition-all duration-300 active:scale-[0.98] disabled:opacity-100;
+        }
+
+        #progress-fill {
+            @apply absolute inset-y-0 left-0 bg-gradient-to-r from-tech-primary to-tech-accent transition-all duration-300 ease-out;
+            width: 0%;
+            z-index: 0;
+        }
+
+        #button-content {
+            @apply relative z-10 flex items-center justify-center gap-2 w-full h-full;
+        }
+
+        .terminal-glow {
+            @apply shadow-[inset_0_0_20px_rgba(0,0,0,0.5)];
+        }
+    </style>
+</head>
+
+<body class="h-screen flex items-center justify-center overflow-hidden p-6 md:p-10">
+    <!-- Background Decor -->
+    <div class="fixed inset-0 pointer-events-none overflow-hidden">
+        <div
+            class="absolute top-[-10%] left-[-10%] w-[60%] h-[60%] bg-indigo-500/30 blur-[130px] rounded-full animate-pulse-slow">
+        </div>
+        <div class="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] bg-cyan-500/25 blur-[130px] rounded-full animate-pulse-slow"
+            style="animation-delay: 2s;"></div>
+        <div class="absolute top-[20%] left-[30%] w-[40%] h-[40%] bg-fuchsia-500/10 blur-[110px] rounded-full animate-pulse-slow"
+            style="animation-delay: 1s;"></div>
+    </div>
+
+    <div
+        class="app-container w-full max-w-4xl h-[92vh] glass-panel rounded-[2rem] border border-white/20 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col relative z-10 transition-all duration-700 overflow-hidden">
+        <!-- Header -->
+        <header
+            class="px-6 py-4 border-b border-white/10 flex flex-col sm:flex-row justify-between items-center bg-white/5 backdrop-blur-2xl flex-shrink-0">
+            <div class="logo flex items-center gap-3 group cursor-default">
+                <div
+                    class="w-8 h-8 bg-gradient-to-br from-tech-accent to-tech-primary rounded-lg flex items-center justify-center shadow-lg group-hover:rotate-12 transition-transform duration-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                </div>
+                <div>
+                    <h1
+                        class="text-lg font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white to-white/70">
+                        <span class="text-tech-accent">视频下载器</span>
+                    </h1>
+                    <p class="text-[9px] uppercase tracking-[0.2em] text-tech-accent/60 font-medium">Hyper-Intelligence
+                        Protocol v1.0</p>
+                </div>
+            </div>
+
+            <div
+                class="status-indicator mt-3 sm:mt-0 flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-full border border-white/5">
+                <div class="relative flex h-1.5 w-1.5">
+                    <span id="connection-status-ping"
+                        class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                    <span id="connection-status"
+                        class="relative inline-flex rounded-full h-1.5 w-1.5 bg-red-500 border border-white/20"></span>
+                </div>
+                <span id="status-text"
+                    class="text-[10px] font-mono text-slate-400 uppercase tracking-wider">初始化中...</span>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-hidden p-5 md:p-6 flex flex-col space-y-4">
+            <!-- URL Input Section -->
+            <div class="space-y-4 flex-shrink-0">
+                <div class="group">
+                    <label for="url-input"
+                        class="block text-xs font-semibold text-slate-400 mb-1.5 ml-1 flex items-center gap-2">
+                        <span class="w-1 h-1 rounded-full bg-tech-accent"></span>
+                        视频源链接 (URL)
+                    </label>
+                    <div class="relative flex items-center">
+                        <input type="text" id="url-input"
+                            class="w-full bg-slate-950/50 border border-white/10 rounded-xl py-2.5 px-5 pr-12 text-sm text-white placeholder-slate-600 transition-all input-glow"
+                            placeholder="粘贴 YouTube, Bilibili, Twitter 或任何支持的链接...">
+                        <button id="paste-btn"
+                            class="absolute right-3.5 p-1.5 text-slate-500 hover:text-tech-accent transition-colors"
+                            title="从剪贴板粘贴">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 group">
+                    <div class="md:col-span-3 space-y-1.5">
+                        <label for="path-input"
+                            class="block text-xs font-semibold text-slate-400 mb-1.5 ml-1 flex items-center gap-2">
+                            <span class="w-1 h-1 rounded-full bg-tech-accent"></span>
+                            目标存储路径 (Path)
+                        </label>
+                        <div class="relative flex items-center">
+                            <input type="text" id="path-input"
+                                class="w-full bg-slate-950/50 border border-white/10 rounded-xl py-2.5 px-5 pr-12 text-sm text-white placeholder-slate-600 transition-all input-glow"
+                                placeholder="/Users/downloads/videos">
+                            <button id="folder-btn"
+                                class="absolute right-3.5 p-1.5 text-slate-500 hover:text-tech-accent transition-colors"
+                                title="选择文件夹">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                    stroke-linejoin="round">
+                                    <path
+                                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                    </path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label for="format-select"
+                            class="block text-xs font-semibold text-slate-400 mb-1.5 ml-1 flex items-center gap-2">
+                            <span class="w-1 h-1 rounded-full bg-tech-accent"></span>
+                            模式
+                        </label>
+                        <div class="relative">
+                            <select id="format-select"
+                                class="w-full h-[46px] bg-slate-950/50 border border-white/10 rounded-xl px-4 text-sm text-white appearance-none cursor-pointer transition-all input-glow">
+                                <option value="video">视频</option>
+                                <option value="audio">音频</option>
+                            </select>
+                            <svg class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500"
+                                xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Controls Grid -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="space-y-1.5" id="quality-group">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">解析精度</label>
+                        <div class="relative">
+                            <select id="quality-select"
+                                class="w-full bg-slate-900 border border-white/5 rounded-xl py-2 px-3 text-xs text-slate-200 focus:outline-none focus:border-tech-accent/50 appearance-none cursor-pointer">
+                                <option value="best">最高画质 (Best)</option>
+                                <option value="2160">4K (2160p)</option>
+                                <option value="1440">2K (1440p)</option>
+                                <option value="1080">全高清 (1080p)</option>
+                                <option value="720">高清 (720p)</option>
+                                <option value="480">标清 (480p)</option>
+                            </select>
+                            <svg class="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500"
+                                xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">字幕</label>
+                        <div class="relative">
+                            <select id="sub-langs"
+                                class="w-full bg-slate-900 border border-white/5 rounded-xl py-2 px-3 text-xs text-slate-200 focus:outline-none focus:border-tech-accent/50 appearance-none cursor-pointer">
+                                <option value="none">不下载 (None)</option>
+                                <option value="zh-Hans">中文 (CN)</option>
+                                <option value="en">英文 (EN)</option>
+                                <option value="zh-Hans,en">双语 (Dual)</option>
+                                <option value="all">所有 (All)</option>
+                            </select>
+                            <svg class="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500"
+                                xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">鉴权</label>
+                        <div class="relative">
+                            <select id="cookie-select"
+                                class="w-full bg-slate-900 border border-white/5 rounded-xl py-2 px-3 text-xs text-slate-200 focus:outline-none focus:border-tech-accent/50 appearance-none cursor-pointer">
+                                <option value="none">无鉴权 (Anon)</option>
+                            </select>
+                            <svg class="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500"
+                                xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Optional Info Bar -->
+                <div class="flex items-center gap-4 py-2 px-4 bg-white/5 rounded-lg border border-white/5">
+                    <span class="text-[10px] text-slate-500 font-mono flex items-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <line x1="12" y1="16" x2="12" y2="12"></line>
+                            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                        </svg>
+                        内嵌字幕与自动转换已启用
+                    </span>
+                    <span class="text-[10px] text-slate-500 font-mono">--embed-subs --write-auto-subs</span>
+                </div>
+
+                <div class="relative mt-2">
+                    <button id="download-btn"
+                        class="neo-button w-full bg-slate-900 border border-white/10 text-white font-bold h-14 rounded-xl shadow-lg flex items-center justify-center group overflow-hidden">
+                        <!-- Progress Filling Layer (iOS Volume Style) -->
+                        <div id="progress-fill" class="hidden"></div>
+
+                        <!-- Static/Dynamic Content -->
+                        <div id="button-content">
+                            <span id="btn-text" class="text-base tracking-wide">执行下载任务</span>
+                            <svg id="btn-icon" class="group-hover:translate-y-0.5 transition-transform"
+                                xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <polyline points="19 12 12 19 5 12"></polyline>
+                            </svg>
+                        </div>
+
+                        <!-- Percentage Overlay (Hidden when idle) -->
+                        <div id="btn-percentage"
+                            class="absolute right-6 font-black font-mono italic text-xl hidden z-20">0%</div>
+                    </button>
+
+                    <!-- Sub-status text below button -->
+                    <div id="progress-status"
+                        class="mt-2 text-[10px] font-mono text-center text-tech-accent uppercase tracking-tighter hidden animate-pulse">
+                        链路初始化中...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Terminal Window -->
+            <section class="flex-1 flex flex-col min-h-0">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="flex gap-1">
+                            <div class="w-2.5 h-2.5 rounded-full bg-red-500/80"></div>
+                            <div class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></div>
+                            <div class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></div>
+                        </div>
+                        <span class="text-[10px] font-mono text-slate-500 uppercase tracking-widest">内核输出日志</span>
+                    </div>
+                    <button id="clear-logs"
+                        class="text-[9px] text-slate-500 hover:text-white uppercase tracking-tighter border border-white/5 px-1.5 py-0.5 rounded transition-colors">清空</button>
+                </div>
+                <div id="terminal-window"
+                    class="flex-1 bg-black/40 terminal-glow border border-white/5 rounded-xl p-4 font-mono text-[12px] leading-relaxed overflow-y-auto custom-scrollbar">
+                    <div class="flex gap-2.5 mb-1.5 opacity-50">
+                        <span class="text-tech-accent">[SYSTEM]</span>
+                        <span>等待链路初始化...</span>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer
+            class="px-8 py-2 border-t border-white/5 bg-slate-950/30 flex justify-between items-center whitespace-nowrap overflow-hidden flex-shrink-0">
+            <div class="flex gap-6 text-[10px] text-slate-600 uppercase tracking-widest">
+                <span>Core: YT-DLP v2024+</span>
+                <span>Signal: Encrypted</span>
+                <span>Latency: --ms</span>
+            </div>
+            <div class="text-[10px] text-slate-600 font-mono hidden sm:block">
+                0X7F8AE329...SECURE_CONNECTION_ESTABLISHED
+            </div>
+        </footer>
+    </div>
+
+    <script src="js/script.js"></script>
+</body>
+
+</html>
